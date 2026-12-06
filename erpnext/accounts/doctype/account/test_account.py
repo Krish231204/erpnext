@@ -603,6 +603,49 @@ class TestAccount(ERPNextTestSuite):
 			frappe.db.exists("Account", {"account_number": "8800", "company": "_Test Company 4"})
 		)
 
+	def test_chart_accounts_keep_their_tree_position_on_first_save(self):
+		company_name = "_Test Company Tree Position"
+		if frappe.db.exists("Company", company_name):
+			frappe.delete_doc("Company", company_name)
+
+		company = frappe.new_doc("Company")
+		company.company_name = company_name
+		company.abbr = "_TCTP"
+		company.default_currency = "INR"
+		company.country = "India"
+		company.create_chart_of_accounts_based_on = "Standard Template"
+		company.chart_of_accounts = "Standard"
+		company.insert()
+
+		accounts = frappe.get_all(
+			"Account", filters={"company": company.name}, fields=["name", "parent_account", "old_parent"]
+		)
+		for account in accounts:
+			self.assertEqual(account.old_parent or None, account.parent_account or None, account.name)
+
+		# saving the first of several siblings must not read as a move to the end of its group
+		first_sibling = None
+		groups = frappe.get_all(
+			"Account", filters={"company": company.name, "is_group": 1}, pluck="name", order_by="lft"
+		)
+		for group in groups:
+			children = frappe.get_all(
+				"Account", filters={"parent_account": group}, fields=["name", "is_group"], order_by="lft"
+			)
+			if len(children) > 1 and not children[0].is_group:
+				first_sibling = children[0].name
+				break
+		self.assertTrue(first_sibling)
+
+		def tree():
+			return frappe.get_all(
+				"Account", filters={"company": company.name}, fields=["name", "lft", "rgt"], order_by="lft"
+			)
+
+		before = tree()
+		frappe.get_doc("Account", first_sibling).save()
+		self.assertEqual(tree(), before)
+
 
 def walk_chart_tree(tree):
 	"""Yield (account_name, details) for every account in a chart of accounts tree"""

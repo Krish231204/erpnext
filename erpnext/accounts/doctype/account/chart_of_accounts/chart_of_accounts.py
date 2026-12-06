@@ -72,6 +72,16 @@ def create_charts(
 		_import_accounts(chart, None, None, root_account=True)
 		rebuild_tree("Account")
 		frappe.local.flags.ignore_update_nsm = False
+		set_old_parent(company)
+
+
+def set_old_parent(company):
+	"""Set old_parent, which update_nsm was skipped for, so the first save of an account
+	is not read as a move to another parent."""
+	account = frappe.qb.DocType("Account")
+	frappe.qb.update(account).set(account.old_parent, account.parent_account).where(
+		account.company == company
+	).run()
 
 
 def add_suffix_if_duplicate(account_name, account_number, accounts):
